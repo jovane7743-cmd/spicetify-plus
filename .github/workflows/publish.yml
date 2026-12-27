@@ -1,0 +1,30 @@
+name: Publicar Spicetify Plus
+
+on:
+  push:
+    paths:
+      - '.github/workflows/publish.yml'
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: Spicetify-Plus-Test
+          run-id: 52180731504
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Baixar código-fonte
+        run: |
+          curl -fL https://github.com/spicetify/morphe-patches/archive/refs/tags/v1.4.0.zip -o source.zip
+
+      - name: Publicar arquivos
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release upload v1.0.0 patches-1.4.0.mpp source.zip --repo "$GITHUB_REPOSITORY"
