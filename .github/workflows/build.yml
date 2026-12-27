@@ -2,34 +2,94 @@ name: Spicetify Plus
 
 on:
   workflow_dispatch:
+    inputs:
+      import_source:
+        description: Criar branch plus-source com a base 1.4.0
+        type: boolean
+        default: false
+
   push:
+    paths:
+      - 'android/**'
+      - '.github/workflows/build.yml'
 
 permissions:
   contents: read
   packages: read
 
 jobs:
+  import:
+    if: inputs.import_source && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Verificar destino
+        run: |
+          test ! -e android
+          git switch -c plus-source
+
+      - uses: actions/checkout@v4
+        with:
+          repository: spicetify/morphe-patches
+          ref: 81dd47540b02b4c02ffb2588392048e9322d1c5e
+          path: upstream
+          persist-credentials: false
+
+      - name: Importar fontes e preservar licenças
+        run: |
+          mkdir android
+          git -C upstream archive HEAD | tar -x -C android
+          sed -i 's/Spicetify Android patches/Spicetify Plus (base Spicetify Android patches)/g;s|https://github.com/spicetify/morphe-patches|https://github.com/jovane7743-cmd/spicetify-plus|g' android/patches/build.gradle.kts
+          echo 'Base https://github.com/spicetify/morphe-patches v1.4.0 (81dd47540b02b4c02ffb2588392048e9322d1c5e). Modified bundle name and project links.' > android/PLUS.md
+          date -u +%F >> android/PLUS.md
+          git add -f android
+          git -c user.name=github-actions[bot] -c user.email=41898282+github-actions[bot]@users.noreply.github.com commit -m 'Import Spicetify v1.4.0 into android'
+          git push origin HEAD:refs/heads/plus-source --force-with-lease=refs/heads/plus-source:
+
   build:
+    needs: import
+    if: >-
+      !cancelled() && (needs.import.result == 'success' ||
+      (needs.import.result == 'skipped' && !inputs.import_source))
+
     runs-on: ubuntu-latest
 
     steps:
       - uses: actions/checkout@v4
         with:
-          repository: spicetify/morphe-patches
-          ref: v1.4.0
+          ref: ${{ inputs.import_source && 'refs/heads/plus-source' || github.sha }}
+          persist-credentials: false
+
+      - name: Verificar código-fonte
+        id: source
+        run: |
+          if test -f android/gradlew; then
+            echo 'ready=true' >> "$GITHUB_OUTPUT"
+          else
+            echo '::notice::Execute Run workflow na main com import_source marcado.'
+          fi
 
       - uses: actions/setup-java@v4
+        if: steps.source.outputs.ready == 'true'
         with:
           distribution: temurin
           java-version: '21'
 
-      - name: Compilar patches
+      - name: Compilar Spicetify Plus
+        if: steps.source.outputs.ready == 'true'
+        working-directory: android
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash gradlew buildAndroid --no-daemon
 
       - uses: actions/upload-artifact@v4
+        if: steps.source.outputs.ready == 'true'
         with:
           name: Spicetify-Plus-Test
-          path: patches/build/libs/*.mpp
+          path: android/patches/build/libs/*.mpp
           if-no-files-found: error
