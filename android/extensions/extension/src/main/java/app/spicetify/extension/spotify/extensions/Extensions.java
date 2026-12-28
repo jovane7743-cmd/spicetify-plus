@@ -226,3 +226,69 @@ public final class Extensions {
         appContext = context;
     }
 }
+final class AdSkip extends Port {
+    private final PlayerBridge.StateListener listener = this::observe;
+    private boolean enabled;
+    private byte[] lastId;
+    private long generation;
+
+    AdSkip() {
+        super("plus_ad_skip", null, "Pular anúncios",
+                "Tenta avançar uma vez por anúncio quando o Spotify permite.");
+    }
+
+    @Override
+    synchronized void onSwitch(Context context, boolean on) {
+        enabled = on;
+        generation++;
+
+        if (on) PlayerBridge.addStateListener(listener);
+        else PlayerBridge.removeStateListener(listener);
+    }
+
+    private synchronized void observe(Esperanto.PlayerState s) {
+        if (!enabled || s == null || !s.advertisement
+                || !s.playing || s.paused || s.episode
+                || s.playbackId == null
+                || s.playbackId.length == 0
+                || java.util.Arrays.equals(lastId, s.playbackId)
+                || PlayerBridge.lastState() != s) return;
+
+        if (s.duration <= 0 || s.timestamp <= 0) return;
+
+        long position = s.positionAt(System.currentTimeMillis());
+
+        if (position < 0 || position >= s.duration - 2000) return;
+
+        lastId = s.playbackId.clone();
+        long ticket = ++generation;
+
+        Extensions.status(id, "Avanço solicitado");
+
+        Plays.skipNext(s, new PlayerBridge.Result() {
+            public void done(byte[] body) {
+                try {
+                    int code = Esperanto.parseResult(body);
+
+                    report(ticket, code == Esperanto.OK
+                            ? "Pedido aceito"
+                            : code == Esperanto.FORBIDDEN
+                            ? "Spotify recusou o avanço"
+                            : "Resposta desconhecida");
+                } catch (Exception e) {
+                    report(ticket, "Resposta inválida");
+                }
+            }
+
+            public void failed(String reason) {
+                report(ticket, "Falha ao solicitar avanço");
+            }
+        });
+    }
+
+    private synchronized void report(long ticket, String text) {
+        if (enabled && ticket == generation) {
+            Extensions.status(id, text);
+        }
+    }
+}
