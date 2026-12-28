@@ -51,6 +51,7 @@ public final class Extensions {
         add(WhoAdded::new);
         add(FindDuplicates::new);
         add(AutoSkip::new);
+        add(AdSkip::new);
         add(SkipByDuration::new);
         add(SkipAfterTime::new);
         add(AiBandBlocker::new);
